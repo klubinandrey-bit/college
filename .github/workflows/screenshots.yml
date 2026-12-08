@@ -1,0 +1,118 @@
+
+name: VKMiS Website Screenshots
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+
+      - name: Capture website
+        run: |
+          mkdir -p screenshots/desktop screenshots/mobile
+
+          cat > capture.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          from pathlib import Path
+          import time
+
+          BASE = "https://myvkmis.ru"
+          PAGES = [
+              ("01_main", "/"),
+              ("02_abiturientam", "/abiturientam.html"),
+              ("03_studentam", "/studentam.html"),
+              ("04_about", "/o-kolledzhe.html"),
+              ("05_sveden", "/sveden.html"),
+              ("06_struktura", "/struktura.html"),
+              ("07_dokumenty", "/dokumenty.html"),
+              ("08_obrazovanie", "/obrazovanie.html"),
+              ("09_rukovodstvo", "/rukovodstvo.html"),
+              ("10_pedagogi", "/pedagogi.html"),
+              ("11_mto", "/mto.html"),
+              ("12_platnye", "/platnye.html"),
+              ("13_finansy", "/finansy.html"),
+              ("14_vakansii", "/vakansii.html"),
+              ("15_stipendii", "/stipendii.html"),
+              ("16_mezhdunarodnoe", "/mezhdunarodnoe.html"),
+              ("17_pitanie", "/pitanie.html"),
+              ("18_standarty", "/standarty.html"),
+          ]
+
+          report = []
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              for device, width, height in [
+                  ("desktop", 1440, 1000),
+                  ("mobile", 390, 844),
+              ]:
+                  page = browser.new_page(
+                      viewport={"width": width, "height": height},
+                      device_scale_factor=1
+                  )
+
+                  for name, path in PAGES:
+                      url = BASE + path
+                      try:
+                          response = page.goto(
+                              url,
+                              wait_until="domcontentloaded",
+                              timeout=45000
+                          )
+                          page.wait_for_timeout(1800)
+
+                          page.screenshot(
+                              path=f"screenshots/{device}/{name}.png",
+                              full_page=True,
+                              animations="disabled"
+                          )
+
+                          status = response.status if response else "no response"
+                          report.append(
+                              f"{device} | {name} | HTTP {status} | OK"
+                          )
+                          print(report[-1])
+
+                      except Exception as e:
+                          report.append(
+                              f"{device} | {name} | ERROR | {e}"
+                          )
+                          print(report[-1])
+
+                  page.close()
+
+              browser.close()
+
+          Path("screenshots/screenshot-report.txt").write_text(
+              "\n".join(report), encoding="utf-8"
+          )
+          PY
+
+          python capture.py
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VKMiS-screenshots
+          path: screenshots/
+          retention-days: 7
